@@ -55,8 +55,8 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-unsigned-ipa
-          path: ${{ env.BUILD_DIR }}/ipa/app-unsigned.ipa
+          name: ${{ env.PROJECT_NAME }}-ipa
+          path: ${{ env.BUILD_DIR }}/ipa/${{ env.PROJECT_NAME }}.ipa
           retention-days: 14
 
       - name: Upload build log
