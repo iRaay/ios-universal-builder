@@ -32,6 +32,9 @@ jobs:
       - name: Checkout engine
         uses: actions/checkout@v4
 
+      - name: Fix exec bits
+        run: chmod +x scripts/adaptive_build.sh bootstrap.sh
+
       - name: Bootstrap adaptive environment
         run: bash bootstrap.sh
 
