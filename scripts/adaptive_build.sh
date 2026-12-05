@@ -23,24 +23,30 @@ fi
 [ -z "$SCHEME" ] && fail "لم يُعثر على scheme"
 echo "::notice::$T=$P scheme=$SCHEME"
 
-# ---------- 2) ما قبل الطيران: قراءة متطلبات المصدر ----------
+# ---------- 2) اسم الـ artifact من الـ scheme المستخدم فعلياً ----------
+# "Alamofire iOS" → "Alamofire-iOS" (تنظيف الفراغات والمسارات غير الآمنة)
+PROJECT_NAME=$(echo "$SCHEME" | sed -E 's/[[:space:]\/\\]+/-/g')
+[ -z "$PROJECT_NAME" ] && PROJECT_NAME="app-unsigned"
+echo "PROJECT_NAME=$PROJECT_NAME" >> "$GITHUB_ENV"
+echo "::notice::اسم الـ artifact: $PROJECT_NAME (مشتق من scheme: $SCHEME)"
+
+# ---------- 3) ما قبل الطيران: قراءة متطلبات المصدر ----------
 REQ_SWIFT=""
 if [ -f Package.swift ]; then
   REQ_SWIFT=$(grep -m1 -oE 'swift-tools-version[: ]+[0-9]+\.[0-9]+' Package.swift | grep -oE '[0-9]+\.[0-9]+' || true)
 fi
-# التقاط الحد الأدنى من أنماط #error الشائعة في المصدر
 MIN_SWIFT=$(grep -rhoE "Swift compiler versions? below [0-9]+\.[0-9]+" . 2>/dev/null \
   | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1 || true)
 NEED=$(( [ -n "$MIN_SWIFT" ] && echo "$MIN_SWIFT" || echo "$REQ_SWIFT" ))
 NEED=$(echo "$NEED" | tr -d ' ')
 
-# ---------- 3) سلسلة Xcode مرشحة (الأحدث أولاً) ----------
+# ---------- 4) سلسلة Xcode مرشحة (الأحدث أولاً) ----------
 XCODES=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -rV)
 [ -z "$XCODES" ] && fail "لا يوجد Xcode مثبّت على الصورة"
 
 sw_of() { "$1/usr/bin/swift" --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1 || echo "0"; }
 
-# ---------- 4) حلقة تكيفية: جرّب كل Xcode حتى النجاح أو مروره التام ----------
+# ---------- 5) حلقة تكيفية ----------
 STATUS="no_match"
 for XC in $XCODES; do
   NAME=$(basename "$XC")
@@ -48,7 +54,6 @@ for XC in $XCODES; do
   echo "::group::🔎 محاولة بـ $NAME (Swift $SW)"
   sudo xcode-select -s "$XC"
 
-  # فلترة مسبقة: هل يلبّي الحد الأدنى المكتشف؟
   SATISFIES=1
   if [ -n "$NEED" ]; then
     SATISFIES=0
@@ -85,7 +90,7 @@ for XC in $XCODES; do
     echo "⚠️  $NAME: الأدوات أقدم من متطلبات المصدر — جرّب التالي"
     STATUS="no_match"
   elif grep -qiE "Unable to find a destination|does not contain a scheme|unsupported.*destination" "$LOG"; then
-    echo "⚠️  $NAME: الهدف غير مدعوم على هذه الأدوات — جرّب التالي"
+    echo "⚠️  $NAME: الهدف غير مدعوم — جرّب التالي"
     STATUS="no_match"
   else
     echo "🛑 فشل حقيقي في كود المصدر — إعادة المحاولة بلا فائدة"
@@ -96,13 +101,13 @@ for XC in $XCODES; do
   echo "::endgroup::"
 done
 
-[ "$STATUS" = "success" ] || fail "لا يتوفر أي Xcode على الصورة يلبّي متطلبات المصدر (الحد المطلوب: ${NEED:-غير محدد})"
+[ "$STATUS" = "success" ] || fail "لا يتوفر أي Xcode يلبّي متطلبات المصدر (الحد المطلوب: ${NEED:-غير محدد})"
 
-# ---------- 5) تغليف IPA ----------
+# ---------- 6) تغليف IPA باسم الـ scheme ----------
 APP=$(find "../$BUILD_DIR/app.xcarchive/Products/Applications" -name "*.app" -maxdepth 1 | head -1)
 [ -z "$APP" ] && fail "لم يُنتج .app"
 mkdir -p "../$BUILD_DIR/ipa/Payload"
 cp -R "$APP" "../$BUILD_DIR/ipa/Payload/"
-(cd "../$BUILD_DIR/ipa" && zip -qry "$PWD/app-unsigned.ipa" Payload)
-echo "IPA_SIZE=$(du -h "../$BUILD_DIR/ipa/app-unsigned.ipa" | cut -f1)" >> "$GITHUB_ENV"
-echo "✅ IPA جاهزة"
+(cd "../$BUILD_DIR/ipa" && zip -qry "$PWD/$PROJECT_NAME.ipa" Payload)
+echo "IPA_SIZE=$(du -h "../$BUILD_DIR/ipa/$PROJECT_NAME.ipa" | cut -f1)" >> "$GITHUB_ENV"
+echo "✅ IPA جاهزة: ipa/$PROJECT_NAME.ipa"
