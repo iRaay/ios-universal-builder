@@ -20,22 +20,20 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       REPO: ${{ github.event.inputs.repo_url }}
       BRANCH: ${{ github.event.inputs.branch || 'main' }}
       SRC_DIR: src
       BUILD_DIR: build
+      USER_SCHEME: ${{ github.event.inputs.scheme }}
 
     steps:
       - name: Checkout engine
         uses: actions/checkout@v4
 
-      - name: Bootstrap pinned environment
+      - name: Bootstrap adaptive environment
         run: bash bootstrap.sh
-
-      - name: Create build dir
-        run: mkdir -p "$BUILD_DIR"
 
       - name: Clone target source
         run: |
@@ -45,67 +43,11 @@ jobs:
       - name: Resolve dependencies
         working-directory: ${{ env.SRC_DIR }}
         run: |
-          if [ -f Podfile ]; then
-            pod install --repo-update
-          fi
-          if [ -f Cartfile ]; then
-            carthage bootstrap --use-xcframeworks || true
-          fi
+          if [ -f Podfile ]; then pod install --repo-update; fi
+          if [ -f Cartfile ]; then carthage bootstrap --use-xcframeworks || true; fi
 
-      - name: Detect project & scheme
-        id: detect
-        working-directory: ${{ env.SRC_DIR }}
-        run: |
-          WORKSPACE=$(find . -name "*.xcworkspace" -not -path "*/Pods/*" -maxdepth 3 | head -1)
-          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/Pods/*" -maxdepth 3 | head -1)
-
-          if [ -n "$WORKSPACE" ]; then
-            TARGET_TYPE="workspace"; TARGET_PATH="$WORKSPACE"
-          elif [ -n "$PROJECT" ]; then
-            TARGET_TYPE="project"; TARGET_PATH="$PROJECT"
-          else
-            echo "::error::لا يوجد مشروع Xcode في المصدر"
-            exit 1
-          fi
-
-          SCHEME="${{ github.event.inputs.scheme }}"
-          if [ -z "$SCHEME" ]; then
-            SCHEME=$(xcodebuild "-$TARGET_TYPE" "$TARGET_PATH" -list 2>/dev/null \
-              | awk '/Schemes:/{getline; gsub(/^[ \t]+|[ \t]+$/,""); print; exit}')
-          fi
-          [ -z "$SCHEME" ] && { echo "::error::لم يُعثر على scheme"; exit 1; }
-
-          echo "type=$TARGET_TYPE"   >> "$GITHUB_OUTPUT"
-          echo "path=$TARGET_PATH"   >> "$GITHUB_OUTPUT"
-          echo "scheme=$SCHEME"      >> "$GITHUB_OUTPUT"
-          echo "::notice::المُكتشف: $TARGET_TYPE=$TARGET_PATH scheme=$SCHEME"
-
-      - name: Archive (unsigned)
-        working-directory: ${{ env.SRC_DIR }}
-        run: |
-          set -o pipefail
-          xcodebuild archive \
-            "-${{ steps.detect.outputs.type }}" "${{ steps.detect.outputs.path }}" \
-            -scheme "${{ steps.detect.outputs.scheme }}" \
-            -sdk iphoneos \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath "../$BUILD_DIR/app.xcarchive" \
-            -derivedDataPath "../$BUILD_DIR/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_ENTITLEMENTS="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            2>&1 | tee "../$BUILD_DIR/build.log" | xcbeautify
-
-      - name: Package unsigned IPA
-        run: |
-          APP=$(find "$BUILD_DIR/app.xcarchive/Products/Applications" -name "*.app" -maxdepth 1 | head -1)
-          [ -z "$APP" ] && { echo "::error::لم يُنتج .app"; exit 1; }
-          mkdir -p "$BUILD_DIR/ipa/Payload"
-          cp -R "$APP" "$BUILD_DIR/ipa/Payload/"
-          (cd "$BUILD_DIR/ipa" && zip -qry "$PWD/app-unsigned.ipa" Payload)
-          echo "IPA_SIZE=$(du -h "$BUILD_DIR/ipa/app-unsigned.ipa" | cut -f1)" >> "$GITHUB_ENV"
+      - name: Adaptive preflight & build
+        run: bash scripts/adaptive_build.sh
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
