@@ -1,0 +1,6 @@
+xcode_version: "15.4"        # مثبت على macos-14 runner
+ios_sdk: "iphoneos17.5"
+simulator_runtime: "iOS 17.5"
+ruby: "3.3"
+cocoapods: "1.15.2"
+xcbeautify: "0.26.0"
