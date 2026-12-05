@@ -32,7 +32,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Bootstrap pinned environment
-        run: ./bootstrap.sh
+        run: bash bootstrap.sh
+
+      - name: Create build dir
+        run: mkdir -p "$BUILD_DIR"
 
       - name: Clone target source
         run: |
@@ -80,6 +83,7 @@ jobs:
       - name: Archive (unsigned)
         working-directory: ${{ env.SRC_DIR }}
         run: |
+          set -o pipefail
           xcodebuild archive \
             "-${{ steps.detect.outputs.type }}" "${{ steps.detect.outputs.path }}" \
             -scheme "${{ steps.detect.outputs.scheme }}" \
@@ -92,9 +96,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            | xcbeautify || true
-          # نسخة خام بدون تنسيق للسجل:
-          # xcodebuild ... > ../$BUILD_DIR/build.log 2>&1 || { tail -50 ../$BUILD_DIR/build.log; exit 1; }
+            2>&1 | tee "../$BUILD_DIR/build.log" | xcbeautify
 
       - name: Package unsigned IPA
         run: |
@@ -119,4 +121,3 @@ jobs:
           name: build-log
           path: ${{ env.BUILD_DIR }}/**/*.log
           if-no-files-found: ignore
-
